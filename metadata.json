@@ -1,0 +1,8 @@
+{
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "name": "Studigo",
+  "description": "Your best study tutor",
+  "majorCapabilities": []
+}
