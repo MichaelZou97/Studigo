@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Sparkles, Loader2, ChevronDown, BrainCircuit, SquareTerminal, MessageCircle } from 'lucide-react';
-import { GoogleGenAI, Chat } from "@google/genai";
+import { Send, Bot, User, Sparkles, Loader2, ChevronDown, BrainCircuit, SquareTerminal, MessageCircle, Info } from 'lucide-react';
 
 interface Message {
   id: string;
   sender: 'user' | 'ai';
   text: string;
   timestamp: Date;
+  isNotice?: boolean;
 }
 
 type ModelId = 'gemini' | 'chatgpt' | 'grok' | 'deepseek' | 'doubao';
@@ -15,13 +15,12 @@ interface AIModel {
   id: ModelId;
   name: string;
   icon: React.ElementType;
-  // UI Styles
-  textClass: string;      // For text and icons
-  bgClass: string;        // For light backgrounds (badges, etc)
-  borderClass: string;    // For borders
-  solidBgClass: string;   // For solid buttons and chat bubbles
-  hoverBgClass: string;   // For hover states on solid buttons
-  focusRingClass: string; // For input focus
+  textClass: string;
+  bgClass: string;
+  borderClass: string;
+  solidBgClass: string;
+  hoverBgClass: string;
+  focusRingClass: string;
   systemInstruction: string;
 }
 
@@ -93,7 +92,9 @@ const AITutorChat: React.FC = () => {
   const [isTyping, setIsTyping] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<ModelId>('gemini');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const prevModelIdRef = useRef<ModelId>('gemini');
   
   const activeModel = AI_MODELS.find(m => m.id === selectedModelId) || AI_MODELS[0];
 
@@ -106,42 +107,39 @@ const AITutorChat: React.FC = () => {
     }
   ]);
 
-  // Initialize Gemini Chat Session
-  const chatSessionRef = useRef<Chat | null>(null);
-
-  // Initialize/Reset Chat when Model changes
+  // Softly check whether AI backend is configured on mount (never blocks or throws)
   useEffect(() => {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-    
-    // Convert current messages to Gemini history format (Content[])
-    // Exclude system messages (like "Switched to...") and initial generic greetings if preferred
-    const history = messages
-      .filter(m => !m.text.startsWith('[System]')) // Exclude system notifications
-      .map(m => ({
-        role: m.sender === 'user' ? 'user' : 'model',
-        parts: [{ text: m.text }]
-      }));
+    let active = true;
+    fetch('/api/ai/status')
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (active && data && data.configured === false) {
+          setAiNotice(
+            'Demo mode: Live AI Tutor responses are currently paused because no API key is configured. All other Studigo tools work fully offline.'
+          );
+        }
+      })
+      .catch(() => {
+        // Ignore status check failures gracefully
+      });
+    return () => { active = false; };
+  }, []);
 
-    chatSessionRef.current = ai.chats.create({
-      model: 'gemini-3-flash-preview',
-      config: {
-        systemInstruction: activeModel.systemInstruction,
-      },
-      history: history.length > 1 ? history : undefined // Pass history if meaningful content exists
-    });
-
-    if (messages.length > 1) {
-       setMessages(prev => [
-         ...prev,
-         {
-           id: Date.now().toString(),
-           sender: 'ai',
-           text: `[System] Switched to ${activeModel.name}. How can I help you?`,
-           timestamp: new Date()
-         }
-       ]);
+  // Append a switch notification when changing tutor persona
+  useEffect(() => {
+    if (prevModelIdRef.current !== selectedModelId) {
+      prevModelIdRef.current = selectedModelId;
+      setMessages(prev => [
+        ...prev,
+        {
+          id: Date.now().toString(),
+          sender: 'ai',
+          text: `[System] Switched to ${activeModel.name}. How can I help you?`,
+          timestamp: new Date()
+        }
+      ]);
     }
-  }, [selectedModelId]);
+  }, [selectedModelId, activeModel.name]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -152,9 +150,9 @@ const AITutorChat: React.FC = () => {
   }, [messages, isTyping]);
 
   const handleSend = async () => {
-    if (!input.trim() || !chatSessionRef.current || isTyping) return;
+    if (!input.trim() || isTyping) return;
     
-    const userText = input;
+    const userText = input.trim();
     setInput('');
 
     const newMessage: Message = {
@@ -164,33 +162,78 @@ const AITutorChat: React.FC = () => {
       timestamp: new Date()
     };
 
+    const historyPayload = messages
+      .filter(m => !m.text.startsWith('[System]') && !m.isNotice)
+      .map(m => ({
+        role: m.sender === 'user' ? 'user' : 'model',
+        text: m.text
+      }));
+
     setMessages(prev => [...prev, newMessage]);
     setIsTyping(true);
 
     try {
-      const result = await chatSessionRef.current.sendMessage({ 
-        message: userText 
+      const response = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: userText,
+          history: historyPayload,
+          systemInstruction: activeModel.systemInstruction
+        })
       });
-      
-      const aiResponseText = result.text || "I'm having trouble thinking right now. Please try again.";
 
-      const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        sender: 'ai',
-        text: aiResponseText,
-        timestamp: new Date()
-      };
-      
-      setMessages(prev => [...prev, aiResponse]);
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const noticeText =
+          data?.error ||
+          'AI Tutor is currently unavailable because no API key is configured. You can continue exploring all workspace features in demo mode.';
+
+        if (data?.code === 'API_KEY_NOT_CONFIGURED' || data?.code === 'API_KEY_INVALID' || response.status === 503) {
+          setAiNotice(noticeText);
+        }
+
+        setMessages(prev => [
+          ...prev,
+          {
+            id: (Date.now() + 1).toString(),
+            sender: 'ai',
+            text: noticeText,
+            timestamp: new Date(),
+            isNotice: true
+          }
+        ]);
+        return;
+      }
+
+      setAiNotice(null);
+      const aiResponseText = data.text || "I'm having trouble thinking right now. Please try again.";
+
+      setMessages(prev => [
+        ...prev,
+        {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: aiResponseText,
+          timestamp: new Date()
+        }
+      ]);
     } catch (error) {
-      console.error("Gemini API Error:", error);
-      const errorResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        sender: 'ai',
-        text: "Sorry, I encountered an error connecting to the knowledge base. Please check your connection and try again.",
-        timestamp: new Date()
-      };
-      setMessages(prev => [...prev, errorResponse]);
+      console.error("AI Tutor Request Error:", error);
+      const fallbackNotice =
+        'AI Tutor could not reach the server right now. All local Studigo workspace tools remain available.';
+      setAiNotice(fallbackNotice);
+      setMessages(prev => [
+        ...prev,
+        {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: fallbackNotice,
+          timestamp: new Date(),
+          isNotice: true
+        }
+      ]);
     } finally {
       setIsTyping(false);
     }
@@ -269,26 +312,39 @@ const AITutorChat: React.FC = () => {
         </div>
       </header>
 
+      {aiNotice && (
+        <div className="px-8 pt-4 flex-shrink-0">
+          <div className="max-w-4xl mx-auto flex items-start gap-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+            <Info size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
+            <p className="leading-relaxed">{aiNotice}</p>
+          </div>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6">
         {messages.map((msg) => (
           <div key={msg.id} className={`flex gap-4 ${msg.sender === 'user' ? 'flex-row-reverse' : ''} animate-in fade-in slide-in-from-bottom-2 duration-300`}>
              <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm transition-colors ${
-              msg.sender === 'ai' 
-                ? `${activeModel.solidBgClass} text-white`
-                : 'bg-white border border-slate-200 text-slate-600'
+              msg.isNotice
+                ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                : msg.sender === 'ai' 
+                  ? `${activeModel.solidBgClass} text-white`
+                  : 'bg-white border border-slate-200 text-slate-600'
             }`}>
-              {msg.sender === 'ai' ? <activeModel.icon size={20} /> : <User size={20} />}
+              {msg.isNotice ? <Info size={18} /> : msg.sender === 'ai' ? <activeModel.icon size={20} /> : <User size={20} />}
             </div>
             
             <div className={`max-w-[85%] md:max-w-[75%] rounded-2xl p-4 shadow-sm ${
-              msg.sender === 'ai' 
-                ? 'bg-white border border-slate-200 text-slate-800 rounded-tl-none' 
-                : `${activeModel.solidBgClass} text-white rounded-tr-none`
+              msg.isNotice
+                ? 'bg-amber-50 border border-amber-200 text-amber-900 rounded-tl-none'
+                : msg.sender === 'ai' 
+                  ? 'bg-white border border-slate-200 text-slate-800 rounded-tl-none' 
+                  : `${activeModel.solidBgClass} text-white rounded-tr-none`
             }`}>
               <div className="text-sm leading-relaxed whitespace-pre-wrap font-medium">
                 {msg.text}
               </div>
-              <p className={`text-[10px] mt-2 opacity-70 text-right ${msg.sender === 'user' ? 'text-white/80' : 'text-slate-400'}`}>
+              <p className={`text-[10px] mt-2 opacity-70 text-right ${msg.sender === 'user' ? 'text-white/80' : msg.isNotice ? 'text-amber-700' : 'text-slate-400'}`}>
                 {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </p>
             </div>

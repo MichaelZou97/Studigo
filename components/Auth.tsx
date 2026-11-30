@@ -46,9 +46,10 @@ const GreenFireworks = () => {
 
 interface AuthProps {
   onLogin: () => void;
+  onContinueAsGuest?: () => void;
 }
 
-const Auth: React.FC<AuthProps> = ({ onLogin }) => {
+const Auth: React.FC<AuthProps> = ({ onLogin, onContinueAsGuest }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [step, setStep] = useState<'form' | 'email-sent' | 'permissions'>('form'); 
   const [isLoading, setIsLoading] = useState(false);
@@ -467,7 +468,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin }) => {
         </form>
 
         {/* Footer Toggle */}
-        <div className="px-8 py-6 bg-slate-50 border-t border-slate-100 text-center">
+        <div className="px-8 py-6 bg-slate-50 border-t border-slate-100 text-center space-y-3">
           <p className="text-sm text-slate-500">
             {mode === 'login' ? "Don't have an account? " : "Already have an account? "}
             <button 
@@ -477,6 +478,15 @@ const Auth: React.FC<AuthProps> = ({ onLogin }) => {
               {mode === 'login' ? 'Sign up' : 'Log in'}
             </button>
           </p>
+          {onContinueAsGuest && (
+            <button
+              type="button"
+              onClick={onContinueAsGuest}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
+            >
+              ← Return to Guest Demo Workspace
+            </button>
+          )}
         </div>
       </div>
       

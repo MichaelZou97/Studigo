@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { BookOpen, Search, Filter, Plus, Clock, Tag, MoreHorizontal, X, Camera, Image as ImageIcon, Upload, Save, Eye, Loader2, Sparkles, CheckCircle2, Check, ChevronDown, ChevronRight, CalendarDays, CalendarRange, AlertTriangle, Calendar as CalendarIcon, Trash2, AlertCircle } from 'lucide-react';
-import { GoogleGenAI } from "@google/genai";
+import { BookOpen, Search, Filter, Plus, Clock, Tag, MoreHorizontal, X, Camera, Image as ImageIcon, Upload, Save, Eye, Loader2, Sparkles, CheckCircle2, Check, ChevronDown, ChevronRight, CalendarDays, CalendarRange, AlertTriangle, Calendar as CalendarIcon, Trash2, AlertCircle, Info } from 'lucide-react';
 
 // ... (existing helper functions and constants - no changes)
 // --- Utility: Normalize Course Label ---
@@ -269,6 +268,8 @@ const MistakeNotebook: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisComplete, setAnalysisComplete] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiAnalysisBypassed, setAiAnalysisBypassed] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -402,6 +403,8 @@ const MistakeNotebook: React.FC = () => {
     setNewNextReview(getThreeDaysLaterStr());
     setIsAnalyzing(false);
     setAnalysisComplete(false);
+    setAiNotice(null);
+    setAiAnalysisBypassed(false);
     setSaveSuccess(false);
     setEditingId(null);
     setIsModalOpen(false);
@@ -452,6 +455,8 @@ const MistakeNotebook: React.FC = () => {
     setNewNextReview(reviewDate);
     
     setAnalysisComplete(false);
+    setAiNotice(null);
+    setAiAnalysisBypassed(false);
     setSaveSuccess(false);
     setShowDeleteConfirm(false);
     setIsDeleting(false);
@@ -480,6 +485,8 @@ const MistakeNotebook: React.FC = () => {
   const handleRemoveImage = () => {
     setNewImage(null);
     setAnalysisComplete(false);
+    setAiNotice(null);
+    setAiAnalysisBypassed(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -487,27 +494,37 @@ const MistakeNotebook: React.FC = () => {
     if (!newImage) return;
     setIsAnalyzing(true);
     setValidationError(null);
+    setAiNotice(null);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
       const base64Data = newImage.split(',')[1];
       const mimeType = newImage.substring(newImage.indexOf(':') + 1, newImage.indexOf(';'));
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: {
-          parts: [
-            { inlineData: { data: base64Data, mimeType } },
-            { text: "Analyze this image. Identify the academic question, problem, or mistake shown. Provide a text transcription of the question or a concise description of the error suitable for a study notebook. Keep it under 50 words." }
-          ]
-        }
+      const res = await fetch('/api/ai/analyze-mistake', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: base64Data, mimeType })
       });
-      const generatedText = response.text;
-      if (generatedText) {
-        setNewDescription(generatedText); 
-        setAnalysisComplete(true); 
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const message =
+          data?.error ||
+          'AI image analysis is currently unavailable because no API key is configured. You can type a description manually or save the entry now.';
+        setAiNotice(message);
+        setAiAnalysisBypassed(true);
+        return;
+      }
+
+      if (data.text) {
+        setNewDescription(data.text);
+        setAnalysisComplete(true);
+      } else {
+        setAiNotice('No text could be extracted automatically. Please type a short description below or save as an attachment.');
+        setAiAnalysisBypassed(true);
       }
     } catch (error) {
-      console.error("Gemini Analysis Failed", error);
-      setValidationError("Could not analyze image. Please try again manually.");
+      console.error("Mistake Analysis Request Failed", error);
+      setAiNotice("AI image analysis is unavailable right now. You can type your notes manually and save the entry.");
+      setAiAnalysisBypassed(true);
     } finally {
       setIsAnalyzing(false);
     }
@@ -598,6 +615,8 @@ const MistakeNotebook: React.FC = () => {
       reader.onloadend = () => {
         setNewImage(reader.result as string);
         setAnalysisComplete(false);
+        setAiNotice(null);
+        setAiAnalysisBypassed(false);
         setValidationError(null);
       };
       reader.readAsDataURL(file);
@@ -609,7 +628,7 @@ const MistakeNotebook: React.FC = () => {
     fileInputRef.current?.click();
   };
 
-  const shouldShowAnalyzeButton = !newDescription.trim() && newImage && !analysisComplete;
+  const shouldShowAnalyzeButton = !newDescription.trim() && Boolean(newImage) && !analysisComplete && !aiAnalysisBypassed;
 
   return (
     <div className="flex-1 h-full overflow-hidden flex flex-col bg-slate-50 relative">
@@ -825,6 +844,14 @@ const MistakeNotebook: React.FC = () => {
                  </div>
               </div>
               
+              {/* Polite AI Notice */}
+              {aiNotice && (
+                 <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-lg flex items-start gap-2">
+                   <Info size={16} className="flex-shrink-0 mt-0.5 text-amber-600" />
+                   <span className="leading-relaxed">{aiNotice}</span>
+                 </div>
+              )}
+
               {/* Validation Error */}
               {validationError && (
                  <div className="p-3 bg-red-50 text-red-600 text-xs rounded-lg flex items-start gap-2">

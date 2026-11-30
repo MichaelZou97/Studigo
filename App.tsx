@@ -9,18 +9,15 @@ import AITutorChat from './components/AITutorChat';
 import VisualAids from './components/VisualAids';
 import Auth from './components/Auth';
 import { NavigationItem, GlobalSemesterInfo } from './types';
+import { seedDemoWorkspace } from './utils/demoSeed';
+
+// Pre-populate realistic university demo data in localStorage on first visit
+seedDemoWorkspace();
 
 const App: React.FC = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState<boolean>(() => Boolean(localStorage.getItem('ek_auth_token')));
+  const [showAuth, setShowAuth] = useState<boolean>(false);
   const [activeItem, setActiveItem] = useState<NavigationItem>(NavigationItem.DASHBOARD);
-
-  // Check for auth token on mount
-  useEffect(() => {
-    const token = localStorage.getItem('ek_auth_token');
-    if (token) {
-      setIsAuthenticated(true);
-    }
-  }, []);
 
   // Initialize shared semester state from localStorage or defaults
   const [semesterInfo, setSemesterInfo] = useState<GlobalSemesterInfo>(() => {
@@ -40,8 +37,6 @@ const App: React.FC = () => {
            
            if (diffWeeks >= 0) {
              const calculatedWeek = diffWeeks + 1;
-             // Ensure we don't exceed totalWeeks + 1 (just to keep it sane, but allow seeing if it's over)
-             // Actually, let's clamp it to totalWeeks for the display "Week X of Y" usually implies X <= Y
              const newWeek = Math.min(calculatedWeek, parsed.totalWeeks);
              
              return { ...parsed, currentWeek: newWeek };
@@ -59,7 +54,7 @@ const App: React.FC = () => {
     
     return {
       name: defaultName,
-      currentWeek: 1,
+      currentWeek: 9,
       totalWeeks: 16,
       startDate: new Date().toISOString()
     };
@@ -71,17 +66,20 @@ const App: React.FC = () => {
   }, [semesterInfo]);
 
   const handleLogin = () => {
-    setIsAuthenticated(true);
+    setIsSignedIn(true);
+    setShowAuth(false);
+    window.dispatchEvent(new Event('profile-update'));
   };
 
   const handleLogout = () => {
     localStorage.removeItem('ek_auth_token');
-    setIsAuthenticated(false);
-    setActiveItem(NavigationItem.DASHBOARD); // Reset view
+    setIsSignedIn(false);
+    setActiveItem(NavigationItem.DASHBOARD);
+    window.dispatchEvent(new Event('profile-update'));
   };
 
-  if (!isAuthenticated) {
-    return <Auth onLogin={handleLogin} />;
+  if (showAuth) {
+    return <Auth onLogin={handleLogin} onContinueAsGuest={() => setShowAuth(false)} />;
   }
 
   const renderContent = () => {
@@ -92,6 +90,8 @@ const App: React.FC = () => {
             onNavigate={setActiveItem} 
             semesterInfo={semesterInfo}
             onUpdateSemester={setSemesterInfo}
+            isSignedIn={isSignedIn}
+            onOpenAuth={() => setShowAuth(true)}
           />
         );
       case NavigationItem.GPA_CALCULATOR:
@@ -109,13 +109,21 @@ const App: React.FC = () => {
       case NavigationItem.VISUAL_AIDS:
         return <VisualAids />;
       case NavigationItem.SETTINGS:
-        return <Settings onLogout={handleLogout} />;
+        return (
+          <Settings 
+            isSignedIn={isSignedIn}
+            onOpenAuth={() => setShowAuth(true)}
+            onLogout={handleLogout} 
+          />
+        );
       default:
         return (
           <Dashboard 
             onNavigate={setActiveItem} 
             semesterInfo={semesterInfo}
             onUpdateSemester={setSemesterInfo}
+            isSignedIn={isSignedIn}
+            onOpenAuth={() => setShowAuth(true)}
           />
         );
     }
@@ -123,7 +131,12 @@ const App: React.FC = () => {
 
   return (
     <div className="flex h-screen w-full bg-slate-50 overflow-hidden">
-      <Sidebar activeItem={activeItem} onNavigate={setActiveItem} />
+      <Sidebar 
+        activeItem={activeItem} 
+        onNavigate={setActiveItem}
+        isSignedIn={isSignedIn}
+        onOpenAuth={() => setShowAuth(true)}
+      />
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
         {renderContent()}
       </main>

@@ -11,10 +11,12 @@ import {
   X,
   Save,
   Pencil,
-  CheckSquare
+  CheckSquare,
+  GitBranch,
+  LogIn
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { NavigationItem, Course, GlobalSemesterInfo } from '../types';
+import { NavigationItem, Course, GlobalSemesterInfo, SavedConceptMap } from '../types';
 import { calculateCumulativeGPA } from '../utils/gpa';
 
 // --- Styles for Urgent Animation ---
@@ -48,9 +50,11 @@ interface DashboardProps {
   onNavigate: (item: NavigationItem) => void;
   semesterInfo: GlobalSemesterInfo;
   onUpdateSemester: (info: GlobalSemesterInfo) => void;
+  isSignedIn?: boolean;
+  onOpenAuth?: () => void;
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ onNavigate, semesterInfo, onUpdateSemester }) => {
+const Dashboard: React.FC<DashboardProps> = ({ onNavigate, semesterInfo, onUpdateSemester, isSignedIn, onOpenAuth }) => {
   // --- Data State Initialization (Immediate Load) ---
   
   // 1. Courses & GPA
@@ -106,6 +110,27 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate, semesterInfo, onUpdat
   // 3. Derived Task Stats
   const [urgentTaskCount, setUrgentTaskCount] = useState<number>(0);
   const [nextDeadline, setNextDeadline] = useState<any>(null);
+
+  // 4. Mistakes & Concept Maps summary from localStorage
+  const [mistakeStats] = useState<{ total: number; dueSoon: number }>(() => {
+    try {
+      const saved = localStorage.getItem('ek_mistakes');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const dueSoon = parsed.filter((m: any) => m.nextReview === 'Today' || m.nextReview === 'Tomorrow').length;
+        return { total: parsed.length, dueSoon };
+      }
+    } catch {}
+    return { total: 0, dueSoon: 0 };
+  });
+
+  const [conceptMaps] = useState<SavedConceptMap[]>(() => {
+    try {
+      const saved = localStorage.getItem('ek_concept_maps');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
 
   // Edit Semester Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -267,18 +292,29 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate, semesterInfo, onUpdat
               Today is {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.
             </p>
           </div>
-          <div 
-            onClick={() => setIsEditModalOpen(true)}
-            className="hidden md:flex flex-col items-end cursor-pointer group"
-          >
-             <div className="bg-indigo-50 px-5 py-2 rounded-xl border border-indigo-100 group-hover:bg-indigo-100 group-hover:border-indigo-200 transition-all flex flex-col items-center shadow-sm">
-                 <span className="text-sm font-bold text-indigo-900 uppercase tracking-wide leading-tight">
-                    {semesterInfo.name}
-                 </span>
-                 <span className="text-[11px] font-bold text-indigo-500 mt-0.5 leading-tight">
-                    Week {semesterInfo.currentWeek} <span className="text-indigo-300">/</span> {semesterInfo.totalWeeks}
-                 </span>
-             </div>
+          <div className="flex items-center gap-3">
+            <div 
+              onClick={() => setIsEditModalOpen(true)}
+              className="hidden md:flex flex-col items-end cursor-pointer group"
+            >
+               <div className="bg-indigo-50 px-5 py-2 rounded-xl border border-indigo-100 group-hover:bg-indigo-100 group-hover:border-indigo-200 transition-all flex flex-col items-center shadow-sm">
+                   <span className="text-sm font-bold text-indigo-900 uppercase tracking-wide leading-tight">
+                      {semesterInfo.name}
+                   </span>
+                   <span className="text-[11px] font-bold text-indigo-500 mt-0.5 leading-tight">
+                      Week {semesterInfo.currentWeek} <span className="text-indigo-300">/</span> {semesterInfo.totalWeeks}
+                   </span>
+               </div>
+            </div>
+            {!isSignedIn && onOpenAuth && (
+              <button
+                onClick={onOpenAuth}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors"
+              >
+                <LogIn size={14} />
+                <span>Sign In</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -287,7 +323,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate, semesterInfo, onUpdat
         <div className="max-w-6xl mx-auto space-y-8 pb-4">
           
           {/* Stats Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             
             {/* GPA Card */}
             <div 
@@ -343,11 +379,32 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate, semesterInfo, onUpdat
                 </div>
               </div>
               <h3 className="text-slate-500 text-xs font-bold uppercase tracking-wide">Mistake Notebook</h3>
-              <div className="mt-1">
-                 <span className="text-3xl font-bold text-slate-800">Review</span>
+              <div className="mt-1 flex items-baseline gap-2">
+                 <span className="text-3xl font-bold text-slate-800">{mistakeStats.total}</span>
+                 <span className="text-sm text-slate-500">entries</span>
               </div>
-              <p className="text-xs text-slate-400 mt-2">
-                Check your daily review queue
+              <p className="text-xs text-slate-400 mt-2 truncate">
+                {mistakeStats.dueSoon > 0 ? `${mistakeStats.dueSoon} ready for review` : 'Check your daily review queue'}
+              </p>
+            </div>
+
+            {/* Concept Maps Card */}
+            <div 
+              onClick={() => onNavigate(NavigationItem.VISUAL_AIDS)}
+              className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm hover:border-emerald-200 hover:shadow-md transition-all cursor-pointer group"
+            >
+              <div className="flex justify-between items-start mb-4">
+                <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                  <GitBranch size={20} />
+                </div>
+              </div>
+              <h3 className="text-slate-500 text-xs font-bold uppercase tracking-wide">Concept Maps</h3>
+              <div className="mt-1 flex items-baseline gap-2">
+                 <span className="text-3xl font-bold text-slate-800">{conceptMaps.length}</span>
+                 <span className="text-sm text-slate-500">saved</span>
+              </div>
+              <p className="text-xs text-slate-400 mt-2 truncate">
+                {conceptMaps[0] ? `Latest: ${conceptMaps[0].title}` : 'Open editable visual aids'}
               </p>
             </div>
 

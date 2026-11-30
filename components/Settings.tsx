@@ -45,10 +45,12 @@ const GreenFireworks = () => {
 };
 
 interface SettingsProps {
+  isSignedIn?: boolean;
+  onOpenAuth?: () => void;
   onLogout?: () => void;
 }
 
-const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
+const Settings: React.FC<SettingsProps> = ({ isSignedIn, onOpenAuth, onLogout }) => {
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -159,8 +161,8 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
                 <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Account Settings</h2>
               </div>
               
-               {/* Logout Button (Moved to Header) */}
-              {onLogout && (
+              {/* Auth Action (Header) */}
+              {isSignedIn && onLogout ? (
                 <button 
                   onClick={onLogout}
                   className="group flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all font-bold text-xs"
@@ -170,7 +172,14 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
                   </div>
                   Log Out
                 </button>
-              )}
+              ) : onOpenAuth ? (
+                <button 
+                  onClick={onOpenAuth}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-all font-bold text-xs"
+                >
+                  Sign In / Create Account
+                </button>
+              ) : null}
             </div>
             
             <div className="p-6 space-y-6">

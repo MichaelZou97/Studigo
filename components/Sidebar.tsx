@@ -7,16 +7,19 @@ import {
   MessageSquare, 
   Image as ImageIcon, 
   GraduationCap,
-  Settings 
+  Settings,
+  LogIn
 } from 'lucide-react';
 import { NavigationItem } from '../types';
 
 interface SidebarProps {
   activeItem: NavigationItem;
   onNavigate: (item: NavigationItem) => void;
+  isSignedIn: boolean;
+  onOpenAuth: () => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate }) => {
+const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate, isSignedIn, onOpenAuth }) => {
   const menuItems = [
     { id: NavigationItem.DASHBOARD, icon: LayoutDashboard, label: 'Dashboard' },
     { id: NavigationItem.MISTAKE_NOTEBOOK, icon: BookOpen, label: 'Mistake Notebook' },
@@ -28,7 +31,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate }) => {
 
   // User Profile State
   const [profile, setProfile] = useState({ 
-    name: localStorage.getItem('ek_settings_name') || 'Student User', 
+    name: localStorage.getItem('ek_settings_name') || 'Guest Student', 
     major: localStorage.getItem('ek_settings_major') || 'Computer Science' 
   });
 
@@ -36,7 +39,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate }) => {
   useEffect(() => {
     const handleUpdate = () => {
       setProfile({
-        name: localStorage.getItem('ek_settings_name') || 'Student User',
+        name: localStorage.getItem('ek_settings_name') || 'Guest Student',
         major: localStorage.getItem('ek_settings_major') || 'Computer Science' 
       });
     };
@@ -48,13 +51,18 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate }) => {
   return (
     <div className="w-64 bg-slate-900 text-slate-300 flex flex-col h-full flex-shrink-0 border-r border-slate-800">
       {/* Logo */}
-      <div className="h-20 flex items-center px-6 border-b border-slate-800">
+      <div className="h-20 flex items-center justify-between px-6 border-b border-slate-800">
         <div className="flex items-center gap-3 text-white">
           <div className="bg-indigo-600 p-2 rounded-lg shadow-lg shadow-indigo-900/20">
             <GraduationCap size={24} />
           </div>
           <span className="text-xl font-bold tracking-tight">Studigo</span>
         </div>
+        {!isSignedIn && (
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+            Demo
+          </span>
+        )}
       </div>
 
       {/* Navigation */}
@@ -78,8 +86,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate }) => {
         })}
       </nav>
 
-      {/* User Profile - Now Clickable for Settings */}
-      <div className="p-4 border-t border-slate-800">
+      {/* User Profile + Sign In / Switch Account */}
+      <div className="p-4 border-t border-slate-800 space-y-2">
         <button 
           onClick={() => onNavigate(NavigationItem.SETTINGS)}
           className={`w-full flex items-center gap-3 px-2 py-2 rounded-lg transition-all ${
@@ -91,11 +99,19 @@ const Sidebar: React.FC<SidebarProps> = ({ activeItem, onNavigate }) => {
           </div>
           <div className="overflow-hidden text-left flex-1">
             <p className="text-sm font-semibold text-white truncate">{profile.name}</p>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-1">
               <p className="text-xs text-slate-500 truncate">{profile.major}</p>
-              <Settings size={12} className="text-slate-500" />
+              <Settings size={12} className="text-slate-500 flex-shrink-0" />
             </div>
           </div>
+        </button>
+
+        <button
+          onClick={onOpenAuth}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/80 hover:bg-slate-800 hover:text-white border border-slate-700/70 transition-colors"
+        >
+          <LogIn size={14} />
+          <span>{isSignedIn ? 'Switch Account' : 'Sign In'}</span>
         </button>
       </div>
     </div>
