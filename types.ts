@@ -36,3 +36,17 @@ export enum NavigationItem {
   VISUAL_AIDS = 'Visual Aids',
   SETTINGS = 'Settings',
 }
+
+export interface ConceptMapNode {
+  id: string;
+  label: string;
+  children?: ConceptMapNode[];
+}
+
+export interface SavedConceptMap {
+  id: string;
+  title: string;
+  courseLabel: string;
+  updatedAt: string;
+  root: ConceptMapNode;
+}
